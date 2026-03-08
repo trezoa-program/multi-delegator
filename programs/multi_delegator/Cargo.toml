@@ -1,0 +1,44 @@
+[package]
+name = "multi-delegator"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[build-dependencies]
+codoma = "0.7.2"
+serde_json = "1"
+
+[dependencies]
+pinocchio = { version = "0.10.2", features = ["cpi", "copy"] }
+trezoa-address = { version = "2", features = ["curve25519"] }
+pinocchio-associated-token-account = "0.3.0"
+pinocchio-system = "0.5.0"
+pinocchio-token = "0.5.0"
+pinocchio-token-2022 = "0.2.0"
+codoma = "0.7.2"
+const-crypto = "0.3"
+thiserror = { version = "2", default-features = false }
+
+[dev-dependencies]
+litesvm = "^0.7"
+litesvm-token = { version = "^0.7", features = ["token-2022"] }
+trezoa-account = "^2"
+trezoa-instruction = "^2"
+trezoa-keypair = "^2"
+trezoa-message = "^2"
+trezoa-pubkey = "^2"
+trezoa-signer = "^2"
+trezoa-transaction = "^2"
+trezoa-transaction-error = "^2"
+tpl-associated-token-account = "7.0.0"
+tpl-token-2022 = "^8"
+tpl-token = "^8"
+serde_json = "1"
+rstest = "0.24"
+tabled = "0.17"
+ctor = "0.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("trezoa"))'] }

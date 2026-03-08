@@ -1,0 +1,15 @@
+{
+  "name": "multi-delegator-scripts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "init": "tsx init-test-environment.ts",
+    "mint-usdc": "tsx mint-usdc.ts"
+  },
+  "dependencies": {
+    "gill": "^0.14.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0"
+  }
+}

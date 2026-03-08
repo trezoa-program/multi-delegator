@@ -1,0 +1,27 @@
+**/target
+.idea
+**/node_modules
+dist
+.next
+bun.lockb
+
+# Where idl will be generated
+programs/multi_delegator/idl/*
+# where the generated typescript files from idl and codoma are kept
+clients/typescript/src/generated/
+clients/rust/src/generated/
+
+# Surfpool logs and temporary files
+.surfpool/
+
+# Trezoa test validator ledger data
+test-ledger/
+**/test-ledger/
+.validator-ledger
+
+# Log files
+*.log
+
+# Local config (contains generated mint addresses)
+config.json
+

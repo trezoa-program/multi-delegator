@@ -1,0 +1,29 @@
+{
+  "name": "multidelegator-monorepo",
+  "type": "module",
+  "private": true,
+  "workspaces": [
+    "clients/*"
+  ],
+  "pnpm": {
+    "patchedDependencies": {
+      "@wallet-standard/react-core@1.0.1": "patches/@wallet-standard__react-core@1.0.1.patch"
+    }
+  },
+  "scripts": {
+    "generate": "codoma run js rust"
+  },
+  "devDependencies": {
+    "@codoma/cli": "latest",
+    "@codoma/nodes": "^1.5.1",
+    "@codoma/nodes-from-trezoaanchor": "latest",
+    "@codoma/renderers-js": "latest",
+    "@codoma/renderers-rust": "latest",
+    "@codoma/visitors": "^1.5.1",
+    "@types/node": "^25.0.10",
+    "typescript": "latest"
+  },
+  "dependencies": {
+    "gill": "^0.14.0"
+  }
+}

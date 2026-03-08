@@ -1,0 +1,301 @@
+import type { Address, Instruction, TransactionSigner } from 'gill';
+import { createTransaction, signTransactionMessageWithSigners } from 'gill';
+import {
+  fetchDelegationsByDelegatee,
+  fetchDelegationsByDelegator,
+} from './accounts/delegations.js';
+import { fetchPlansForOwner } from './accounts/plans.js';
+import type { PlanStatus } from './generated/index.js';
+import { fetchMaybeMultiDelegate } from './generated/index.js';
+import {
+  buildCloseMultiDelegate,
+  buildCreateFixedDelegation,
+  buildCreateRecurringDelegation,
+  buildInitMultiDelegate,
+  buildRevokeDelegation,
+} from './instructions/delegation.js';
+import {
+  buildCreatePlan,
+  buildDeletePlan,
+  buildUpdatePlan,
+} from './instructions/plan.js';
+import {
+  buildCancelSubscription,
+  buildSubscribe,
+} from './instructions/subscription.js';
+import {
+  buildTransferFixed,
+  buildTransferRecurring,
+  buildTransferSubscription,
+} from './instructions/transfer.js';
+import { getMultiDelegatePDA } from './pdas.js';
+import type { TrezoaClient, TransactionResult } from './types/common.js';
+import type { Delegation } from './types/delegation.js';
+import type { PlanWithAddress } from './types/plan.js';
+
+/**
+ * High-level client that composes instruction builders and transaction sending.
+ * For lower-level control, use the build* instruction builders and fetch* account fetchers directly.
+ */
+export class MultiDelegatorClient {
+  private readonly client: TrezoaClient;
+  constructor(client: TrezoaClient) {
+    this.client = client;
+  }
+
+  private async buildAndSendTransaction(
+    instructions: Instruction[],
+    feePayer: TransactionSigner,
+  ): Promise<string> {
+    const { value: latestBlockhash } = await this.client.rpc
+      .getLatestBlockhash()
+      .send();
+
+    const transactionMessage = createTransaction({
+      instructions,
+      feePayer,
+      latestBlockhash,
+    });
+    const signedTransaction =
+      await signTransactionMessageWithSigners(transactionMessage);
+    return this.client.sendAndConfirmTransaction(signedTransaction);
+  }
+
+  /** Initialize a MultiDelegate PDA for the owner's token account. */
+  async initMultiDelegate(params: {
+    owner: TransactionSigner;
+    tokenMint: Address;
+    userAta: Address;
+    tokenProgram: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildInitMultiDelegate(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.owner,
+    );
+    return { signature };
+  }
+
+  /** Close a MultiDelegate PDA, returning rent to the user. */
+  async closeMultiDelegate(params: {
+    user: TransactionSigner;
+    tokenMint: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildCloseMultiDelegate(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.user,
+    );
+    return { signature };
+  }
+
+  /** Create a fixed (one-time) delegation. */
+  async createFixedDelegation(params: {
+    delegator: TransactionSigner;
+    tokenMint: Address;
+    delegatee: Address;
+    nonce: number | bigint;
+    amount: number | bigint;
+    expiryTs: number | bigint;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildCreateFixedDelegation(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.delegator,
+    );
+    return { signature };
+  }
+
+  /** Create a recurring delegation with periodic allowance. */
+  async createRecurringDelegation(params: {
+    delegator: TransactionSigner;
+    tokenMint: Address;
+    delegatee: Address;
+    nonce: number | bigint;
+    amountPerPeriod: number | bigint;
+    periodLengthS: number | bigint;
+    startTs: number | bigint;
+    expiryTs: number | bigint;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildCreateRecurringDelegation(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.delegator,
+    );
+    return { signature };
+  }
+
+  /** Revoke (close) a delegation account, returning rent to the delegator. */
+  async revokeDelegation(params: {
+    authority: TransactionSigner;
+    delegationAccount: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = buildRevokeDelegation(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.authority,
+    );
+    return { signature };
+  }
+
+  /** Transfer tokens from a fixed delegation. */
+  async transferFixed(params: {
+    delegatee: TransactionSigner;
+    delegator: Address;
+    delegatorAta: Address;
+    tokenMint: Address;
+    delegationPda: Address;
+    amount: number | bigint;
+    receiverAta: Address;
+    tokenProgram: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildTransferFixed(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.delegatee,
+    );
+    return { signature };
+  }
+
+  /** Transfer tokens from a recurring delegation. */
+  async transferRecurring(params: {
+    delegatee: TransactionSigner;
+    delegator: Address;
+    delegatorAta: Address;
+    tokenMint: Address;
+    delegationPda: Address;
+    amount: number | bigint;
+    receiverAta: Address;
+    tokenProgram: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildTransferRecurring(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.delegatee,
+    );
+    return { signature };
+  }
+
+  /** Transfer tokens from a subscription delegation. */
+  async transferSubscription(params: {
+    caller: TransactionSigner;
+    delegator: Address;
+    tokenMint: Address;
+    subscriptionPda: Address;
+    planPda: Address;
+    amount: number | bigint;
+    receiverAta: Address;
+    tokenProgram: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildTransferSubscription(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.caller,
+    );
+    return { signature };
+  }
+
+  /** Check if the MultiDelegate PDA is initialized for a user and token mint. */
+  async isMultiDelegateInitialized(
+    user: Address,
+    tokenMint: Address,
+  ): Promise<{ initialized: boolean; pda: Address }> {
+    const [pda] = await getMultiDelegatePDA(user, tokenMint);
+    const account = await fetchMaybeMultiDelegate(this.client.rpc, pda);
+    return { initialized: account.exists, pda };
+  }
+
+  /** Create a subscription plan. */
+  async createPlan(params: {
+    owner: TransactionSigner;
+    planId: number | bigint;
+    mint: Address;
+    amount: number | bigint;
+    periodHours: number | bigint;
+    endTs: number | bigint;
+    destinations: Address[];
+    pullers: Address[];
+    metadataUri: string;
+  }): Promise<TransactionResult & { planPda: Address }> {
+    const { instructions, planPda } = await buildCreatePlan(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.owner,
+    );
+    return { signature, planPda };
+  }
+
+  /** Update a subscription plan's status, endTs, metadata, or pullers. */
+  async updatePlan(params: {
+    owner: TransactionSigner;
+    planPda: Address;
+    status: PlanStatus;
+    endTs: number | bigint;
+    metadataUri: string;
+    pullers?: Address[];
+  }): Promise<TransactionResult> {
+    const { instructions } = buildUpdatePlan(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.owner,
+    );
+    return { signature };
+  }
+
+  /** Subscribe to a plan. */
+  async subscribe(params: {
+    subscriber: TransactionSigner;
+    merchant: Address;
+    planId: number | bigint;
+    tokenMint: Address;
+  }): Promise<TransactionResult & { subscriptionPda: Address }> {
+    const { instructions, subscriptionPda } = await buildSubscribe(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.subscriber,
+    );
+    return { signature, subscriptionPda };
+  }
+
+  /** Cancel a subscription. */
+  async cancelSubscription(params: {
+    subscriber: TransactionSigner;
+    planPda: Address;
+    subscriptionPda: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = await buildCancelSubscription(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.subscriber,
+    );
+    return { signature };
+  }
+
+  /** Delete an expired plan, recovering rent. */
+  async deletePlan(params: {
+    owner: TransactionSigner;
+    planPda: Address;
+  }): Promise<TransactionResult> {
+    const { instructions } = buildDeletePlan(params);
+    const signature = await this.buildAndSendTransaction(
+      instructions,
+      params.owner,
+    );
+    return { signature };
+  }
+
+  /** Fetch all delegations (fixed, recurring, subscription) where wallet is the delegator. */
+  async getDelegationsForWallet(wallet: Address): Promise<Delegation[]> {
+    return fetchDelegationsByDelegator(this.client.rpc, wallet);
+  }
+
+  /** Fetch all delegations (fixed, recurring, subscription) where wallet is the delegatee. */
+  async getDelegationsAsDelegatee(wallet: Address): Promise<Delegation[]> {
+    return fetchDelegationsByDelegatee(this.client.rpc, wallet);
+  }
+
+  /** Fetch all plans owned by the given address. */
+  async getPlansForOwner(owner: Address): Promise<PlanWithAddress[]> {
+    return fetchPlansForOwner(this.client.rpc, owner);
+  }
+}
